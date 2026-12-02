@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
 import { Bell, ChevronsLeft, ChevronsRight, HelpCircle, Menu, Search, UserRound, X } from 'lucide-react';
+import { ADMIN_ROLE_LABELS } from '@platform/shared';
+import { useAdmin } from '../auth/AuthContext';
 import { NAV_GROUPS, crumbsFor } from './nav';
 
 const SIDEBAR_KEY = 'platform.admin.sidebar.collapsed';
@@ -17,6 +19,7 @@ function readCollapsed(): boolean {
 }
 
 export function AppShell() {
+  const { admin, signOut } = useAdmin();
   const [collapsed, setCollapsed] = useState<boolean>(readCollapsed);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -109,8 +112,8 @@ export function AppShell() {
               <UserRound size={16} />
             </span>
             <div className="admin-info">
-              <div className="admin-name">Administrator</div>
-              <div className="admin-sub">Not signed in yet</div>
+              <div className="admin-name">{admin.name}</div>
+              <div className="admin-sub">{ADMIN_ROLE_LABELS[admin.role]}</div>
             </div>
             <button
               type="button"
@@ -173,15 +176,21 @@ export function AppShell() {
             {menuOpen && (
               <div className="menu" role="menu">
                 <div className="menu-note">
-                  <strong>Not signed in</strong>
-                  <span>Authentication is the next build step.</span>
+                  <strong>{admin.name}</strong>
+                  <span>{admin.email}</span>
                 </div>
                 <Link role="menuitem" to="/settings/appearance" className="menu-item">
                   Appearance
                 </Link>
+                <Link role="menuitem" to="/settings/security" className="menu-item">
+                  Security
+                </Link>
                 <Link role="menuitem" to="/help" className="menu-item">
                   Help and support
                 </Link>
+                <button type="button" role="menuitem" className="menu-item menu-button" onClick={signOut}>
+                  Sign out
+                </button>
               </div>
             )}
           </div>

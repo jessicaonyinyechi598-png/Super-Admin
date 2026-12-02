@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import type { HealthResponse } from '@platform/shared';
 import { fetchHealth } from '../lib/api';
+import { useAdmin } from '../auth/AuthContext';
 
 interface StatDef {
   label: string;
@@ -113,6 +114,7 @@ function EmptyRow({ cols, text }: { cols: number; text: string }) {
 
 export function Dashboard() {
   const now = new Date();
+  const { admin } = useAdmin();
   const health = useHealth();
   const dateText = now.toLocaleDateString('en-GB', {
     weekday: 'long',
@@ -125,7 +127,7 @@ export function Dashboard() {
     <div className="dashboard">
       <section className="welcome">
         <div>
-          <h1 className="page-title">{greeting(now)}, Administrator</h1>
+          <h1 className="page-title">{greeting(now)}, {admin.name.split(' ')[0]}</h1>
           <p className="muted">{dateText}</p>
           <p className="muted">
             Your central overview of vendors, storefronts and platform activity. Figures appear as
@@ -145,8 +147,7 @@ export function Dashboard() {
 
       <div className="notice" role="note">
         <strong>No platform data yet.</strong> Vendors, products and storefronts are not stored yet,
-        so every figure below shows “—” rather than a placeholder number. Sign-in is also not built
-        yet, so this screen is open; do not deploy it publicly until authentication is added.
+        so every figure below shows “—” rather than a placeholder number.
       </div>
 
       <section className="stat-grid" aria-label="Platform statistics">

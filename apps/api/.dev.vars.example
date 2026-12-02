@@ -1,0 +1,8 @@
+# Copy to .dev.vars (git-ignored) or run `npm run init` to create it with random secrets.
+ENVIRONMENT=development
+BETTER_AUTH_SECRET=replace-with-a-long-random-string
+SETUP_TOKEN=replace-with-another-long-random-string
+# REQUIRE_2FA=true
+# BREVO_API_KEY=
+# EMAIL_FROM=you@example.com
+# EMAIL_FROM_NAME=Vendor Platform

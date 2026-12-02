@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { NavLink, useParams } from 'react-router-dom';
 import { RotateCcw } from 'lucide-react';
 import { Placeholder } from './Placeholder';
+import { SecuritySettings } from './SecuritySettings';
 import { ACCENT_PRESETS, DEFAULT_ACCENT, useTheme, type ColourMode } from '../theme/ThemeProvider';
 import { normalizeHex } from '../theme/color';
 
@@ -12,7 +13,7 @@ const SECTIONS = [
   { slug: 'vendor-approval', label: 'Vendor approval', phase: 'Phase 4 – Registration and approval' },
   { slug: 'notifications', label: 'Notifications', phase: 'Phase 7 – Monitoring and notifications' },
   { slug: 'media-storage', label: 'Media storage', phase: 'Phase 5 – Product and media management' },
-  { slug: 'security', label: 'Security', phase: 'Phase 1 – with authentication' },
+  { slug: 'security', label: 'Security', phase: '' },
   { slug: 'roles-permissions', label: 'Roles and permissions', phase: 'Phase 8 – Settings and exports' },
 ];
 
@@ -164,6 +165,8 @@ export function Settings() {
             <Placeholder title="Unknown section" phase="This settings section does not exist" />
           ) : current.slug === 'appearance' ? (
             <Appearance />
+          ) : current.slug === 'security' ? (
+            <SecuritySettings />
           ) : (
             <Placeholder title={current.label} phase={current.phase} />
           )}

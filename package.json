@@ -2,12 +2,18 @@
   "name": "vendor-platform",
   "private": true,
   "version": "0.1.0",
-  "workspaces": ["apps/*", "packages/*"],
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
   "scripts": {
     "dev:admin": "npm run dev -w @platform/admin",
     "dev:api": "npm run dev -w @platform/api",
     "build": "npm run build -w @platform/admin",
     "deploy": "npm run build && npm run deploy -w @platform/api",
-    "typecheck": "npm run typecheck -w @platform/shared && npm run typecheck -w @platform/api && npm run typecheck -w @platform/admin"
+    "typecheck": "npm run typecheck -w @platform/shared && npm run typecheck -w @platform/api && npm run typecheck -w @platform/admin",
+    "init": "npm run init -w @platform/api",
+    "setup": "npm run setup -w @platform/api",
+    "db:migrate:local": "npm run db:migrate:local -w @platform/api"
   }
 }

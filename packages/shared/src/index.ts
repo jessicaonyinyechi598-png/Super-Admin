@@ -40,6 +40,84 @@ export const STOREFRONT_STATUS_LABELS: Record<StorefrontStatus, string> = {
 export const ADMIN_ROLES = ['super_admin', 'admin', 'support'] as const;
 export type AdminRole = (typeof ADMIN_ROLES)[number];
 
+export const ADMIN_ROLE_LABELS: Record<AdminRole, string> = {
+  super_admin: 'Super Admin',
+  admin: 'Admin',
+  support: 'Support',
+};
+
+export function isAdminRole(value: unknown): value is AdminRole {
+  return typeof value === 'string' && (ADMIN_ROLES as readonly string[]).includes(value);
+}
+
+// ---- Permissions (recommendation: a fixed map in code for now; becomes editable
+// in the database in Phase 8 "Roles and permissions"). ----
+export const PERMISSIONS = [
+  'vendors.view',
+  'vendors.manage',
+  'vendors.approve',
+  'products.view',
+  'products.manage',
+  'storefronts.view',
+  'storefronts.manage',
+  'orders.view',
+  'activity.view',
+  'notifications.view',
+  'settings.view',
+  'settings.manage',
+  'admins.manage',
+  'exports.sensitive',
+] as const;
+export type Permission = (typeof PERMISSIONS)[number];
+
+export const ROLE_PERMISSIONS: Record<AdminRole, readonly Permission[]> = {
+  super_admin: PERMISSIONS,
+  admin: [
+    'vendors.view',
+    'vendors.manage',
+    'vendors.approve',
+    'products.view',
+    'products.manage',
+    'storefronts.view',
+    'storefronts.manage',
+    'orders.view',
+    'activity.view',
+    'notifications.view',
+    'settings.view',
+  ],
+  // Support can look, not change: no settings changes, no sensitive exports.
+  support: [
+    'vendors.view',
+    'products.view',
+    'storefronts.view',
+    'orders.view',
+    'activity.view',
+    'notifications.view',
+  ],
+};
+
+export function can(role: AdminRole, permission: Permission): boolean {
+  return ROLE_PERMISSIONS[role].includes(permission);
+}
+
+export interface AdminUser {
+  id: string;
+  email: string;
+  name: string;
+  role: AdminRole;
+  twoFactorEnabled: boolean;
+}
+
+export interface MeResponse {
+  user: AdminUser;
+  permissions: Permission[];
+}
+
+/** Sign-in protection (enforced by the API, shown to the user in messages). */
+export const MAX_FAILED_LOGINS = 5;
+export const LOCKOUT_MINUTES = 15;
+export const MIN_PASSWORD_LENGTH = 12;
+
 export interface ServiceCheck {
   /** Is the binding present in this environment? */
   configured: boolean;

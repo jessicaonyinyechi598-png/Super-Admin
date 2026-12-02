@@ -1,15 +1,13 @@
 import { Hono } from 'hono';
 import { secureHeaders } from 'hono/secure-headers';
-import type { HealthResponse, ServiceCheck } from '@platform/shared';
+import { ROLE_PERMISSIONS } from '@platform/shared';
+import type { HealthResponse, MeResponse, ServiceCheck } from '@platform/shared';
+import { createAuth } from './auth';
+import type { HonoEnv } from './env';
+import { requireAdmin } from './middleware';
+import { setup } from './setup';
 
-// Bindings are declared in wrangler.jsonc. They are optional here so the health
-// endpoint can report a missing binding instead of crashing.
-type Bindings = {
-  DB?: D1Database;
-  MEDIA?: R2Bucket;
-};
-
-const app = new Hono<{ Bindings: Bindings }>();
+const app = new Hono<HonoEnv>();
 
 app.use('/api/*', secureHeaders());
 app.use('/api/*', async (c, next) => {
@@ -30,8 +28,7 @@ async function checkDatabase(db?: D1Database): Promise<ServiceCheck> {
 async function checkStorage(bucket?: R2Bucket): Promise<ServiceCheck> {
   if (!bucket) return { configured: false, ok: false };
   try {
-    // head() on a missing key returns null; it only throws if R2 is unreachable.
-    await bucket.head('__healthcheck__');
+    await bucket.head('__healthcheck__'); // null for a missing key; throws only if R2 is unreachable
     return { configured: true, ok: true };
   } catch {
     return { configured: true, ok: false };
@@ -40,16 +37,27 @@ async function checkStorage(bucket?: R2Bucket): Promise<ServiceCheck> {
 
 // Public on purpose: it only reports booleans, never error details or secrets.
 app.get('/api/health', async (c) => {
-  const [database, storage] = await Promise.all([
-    checkDatabase(c.env.DB),
-    checkStorage(c.env.MEDIA),
-  ]);
+  const [database, storage] = await Promise.all([checkDatabase(c.env.DB), checkStorage(c.env.MEDIA)]);
   const body: HealthResponse = {
     status: 'ok',
     service: 'vendor-platform-api',
     time: new Date().toISOString(),
     checks: { database, storage },
   };
+  return c.json(body);
+});
+
+// Better Auth: sign-in, sign-out, sessions, password reset, two-factor (all under /api/auth/*).
+app.on(['GET', 'POST'], '/api/auth/*', (c) => createAuth(c.env, c.executionCtx).handler(c.req.raw));
+
+// One-time setup (disabled unless SETUP_TOKEN is set).
+app.route('/api/setup', setup);
+
+// Who am I? The admin app calls this; it works before 2FA is enrolled so the UI can send the
+// person to the 2FA setup screen.
+app.get('/api/me', requireAdmin({ allowWithoutTwoFactor: true }), (c) => {
+  const user = c.get('admin');
+  const body: MeResponse = { user, permissions: [...ROLE_PERMISSIONS[user.role]] };
   return c.json(body);
 });
 

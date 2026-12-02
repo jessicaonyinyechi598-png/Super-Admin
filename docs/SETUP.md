@@ -11,7 +11,17 @@ npm run typecheck
 
 Typecheck has never been run on this scaffold. Fix any errors it reports before continuing.
 
-## 2. Run locally
+## 2. First-time local setup (authentication)
+
+```
+npm run init       # creates apps/api/.dev.vars with random secrets
+npm run dev:api    # leave running
+npm run setup      # second terminal: database tables + your Super Admin account
+```
+
+Details and production steps: `docs/AUTH.md`.
+
+## 3. Run locally
 
 Two terminals:
 
@@ -23,7 +33,7 @@ npm run dev:admin    # http://localhost:5173
 Open the admin URL. The dashboard shows "API online" when the health endpoint answers.
 Locally, `DB: ok` and `R2: ok` should appear; if a binding is missing it shows "not configured".
 
-## 3. Create Cloudflare resources
+## 4. Create Cloudflare resources
 
 Run inside `apps/api`:
 
@@ -36,7 +46,7 @@ npx wrangler r2 bucket create vendor-platform-media
 Copy the printed `database_id` into `apps/api/wrangler.jsonc` (replace
 `REPLACE_WITH_D1_DATABASE_ID`). R2 must be enabled on your account first (Cloudflare dashboard → R2).
 
-## 4. Deploy
+## 5. Deploy
 
 From the repository root:
 
@@ -44,7 +54,7 @@ From the repository root:
 npm run deploy
 ```
 
-You get a free `*.workers.dev` address. **Do not share it until authentication exists.**
+You get a free `*.workers.dev` address. Follow the production steps in `docs/AUTH.md` before first use.
 
 ## Environment variables and secrets
 
@@ -52,7 +62,8 @@ None required yet. Planned (set with `npx wrangler secret put NAME`, never commi
 
 | Name | Purpose |
 |---|---|
-| `BETTER_AUTH_SECRET` | Signs sessions |
+| `BETTER_AUTH_SECRET` | Signs sessions (required) |
+| `SETUP_TOKEN` | Only while creating the first Super Admin; delete afterwards |
 | `BREVO_API_KEY` | Verification and reset emails |
 | `EMAIL_FROM` | Verified sender address |
 
@@ -62,4 +73,7 @@ For local development put values in `apps/api/.dev.vars` (git-ignored).
 
 | Method | Path | Description |
 |---|---|---|
+| ALL | `/api/auth/*` | Better Auth (sign-in, sign-out, sessions, 2FA, password reset) |
+| GET | `/api/me` | Signed-in admin and permissions |
+| POST | `/api/setup/*` | One-time setup; only exists while `SETUP_TOKEN` is set |
 | GET | `/api/health` | `{ status, service, time, checks: { database, storage } }`, no secrets or error details |

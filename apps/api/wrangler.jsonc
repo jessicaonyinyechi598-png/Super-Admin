@@ -1,0 +1,28 @@
+{
+  // One Worker serves both the API (/api/*) and the built admin app (static files).
+  // Replace the REPLACE_* placeholders after creating the resources (see docs/SETUP.md).
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "vendor-platform",
+  "main": "src/index.ts",
+  "compatibility_date": "2025-09-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "assets": {
+    "directory": "../admin/dist",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*"]
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "vendor-platform-db",
+      "database_id": "REPLACE_WITH_D1_DATABASE_ID",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "r2_buckets": [
+    {
+      "binding": "MEDIA",
+      "bucket_name": "vendor-platform-media"
+    }
+  ]
+}

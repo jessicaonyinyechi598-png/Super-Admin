@@ -68,26 +68,74 @@ export const PERMISSIONS = [
   'admins.manage',
   'exports.sensitive',
 ] as const;
-export type Permission = (typeof PERMISSIONS)[number];
+export type Permission =
+  | 'vendors.view'
+  | 'vendors.create'
+  | 'vendors.edit'
+  | 'vendors.status'
+  | 'vendors.archive'
+  | 'vendors.restore'
+  | 'vendor_notes.view'
+  | 'vendor_notes.create'
+  | 'vendor_notes.edit'
+  | 'vendor_notes.delete'
+  | 'products.view'
+  | 'storefronts.view'
+  | 'orders.view'
+  | 'activity.view'
+  | 'notifications.view'
+  | 'settings.view';
+
+export const VENDOR_STATUSES = [
+  'pending',
+  'awaiting_information',
+  'active',
+  'suspended',
+  'rejected',
+] as const;
+
+export type VendorStatus = (typeof VENDOR_STATUSES)[number];
 
 export const ROLE_PERMISSIONS: Record<AdminRole, readonly Permission[]> = {
-  super_admin: PERMISSIONS,
-  admin: [
+  super_admin: [
     'vendors.view',
-    'vendors.manage',
-    'vendors.approve',
+    'vendors.create',
+    'vendors.edit',
+    'vendors.status',
+    'vendors.archive',
+    'vendors.restore',
+    'vendor_notes.view',
+    'vendor_notes.create',
+    'vendor_notes.edit',
+    'vendor_notes.delete',
     'products.view',
-    'products.manage',
     'storefronts.view',
-    'storefronts.manage',
     'orders.view',
     'activity.view',
     'notifications.view',
     'settings.view',
   ],
-  // Support can look, not change: no settings changes, no sensitive exports.
+  admin: [
+    'vendors.view',
+    'vendors.create',
+    'vendors.edit',
+    'vendors.status',
+    'vendors.archive',
+    'vendors.restore',
+    'vendor_notes.view',
+    'vendor_notes.create',
+    'vendor_notes.edit',
+    'vendor_notes.delete',
+    'products.view',
+    'storefronts.view',
+    'orders.view',
+    'activity.view',
+    'notifications.view',
+    'settings.view',
+  ],
   support: [
     'vendors.view',
+    'vendor_notes.view',
     'products.view',
     'storefronts.view',
     'orders.view',

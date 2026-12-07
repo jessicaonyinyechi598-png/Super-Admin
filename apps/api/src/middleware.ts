@@ -14,7 +14,7 @@ interface AdminOptions {
  */
 export const requireAdmin = (opts: AdminOptions = {}) =>
   createMiddleware<HonoEnv>(async (c, next) => {
-    const auth = createAuth(c.env, c.executionCtx);
+    const auth = createAuth(c.env, c.executionCtx as unknown as Parameters<typeof createAuth>[1]);
     const session = await auth.api.getSession({ headers: c.req.raw.headers });
     if (!session) return c.json({ error: 'unauthorized' }, 401);
 

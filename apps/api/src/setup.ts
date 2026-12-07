@@ -28,7 +28,7 @@ setup.use('*', async (c, next) => {
 // Creates/updates Better Auth's own tables (user, session, account, verification, twoFactor).
 // Safe to run repeatedly.
 setup.post('/migrate', async (c) => {
-  const auth = createAuth(c.env, c.executionCtx);
+  const auth = createAuth(c.env, c.executionCtx as unknown as Parameters<typeof createAuth>[1]);
   const { toBeCreated, toBeAdded, runMigrations } = await getMigrations(auth.options);
   await runMigrations();
   return c.json({
@@ -56,7 +56,7 @@ setup.post('/create-admin', async (c) => {
     .first<{ n: number }>();
   if ((existing?.n ?? 0) > 0) return c.json({ error: 'admin_exists' }, 409);
 
-  const auth = createAuth(c.env, c.executionCtx);
+  const auth = createAuth(c.env, c.executionCtx as unknown as Parameters<typeof createAuth>[1]);
   const ctx = (await auth.$context) as any; // internal adapter: not part of the typed public API
   const hash: string = await ctx.password.hash(password);
   const user = await ctx.internalAdapter.createUser({

@@ -1,10 +1,10 @@
 import { Hono } from 'hono';
 import { secureHeaders } from 'hono/secure-headers';
-import { ROLE_PERMISSIONS } from '@platform/shared';
-import type { HealthResponse, MeResponse, ServiceCheck } from '@platform/shared';
+import { ROLE_PERMISSIONS, type HealthResponse, type MeResponse, type ServiceCheck } from '@platform/shared';
 import { createAuth } from './auth';
 import type { HonoEnv } from './env';
 import { requireAdmin } from './middleware';
+import { vendorsRoute } from './routes/vendors';
 import { setup } from './setup';
 
 const app = new Hono<HonoEnv>();
@@ -28,14 +28,13 @@ async function checkDatabase(db?: D1Database): Promise<ServiceCheck> {
 async function checkStorage(bucket?: R2Bucket): Promise<ServiceCheck> {
   if (!bucket) return { configured: false, ok: false };
   try {
-    await bucket.head('__healthcheck__'); // null for a missing key; throws only if R2 is unreachable
+    await bucket.head('__healthcheck__');
     return { configured: true, ok: true };
   } catch {
     return { configured: true, ok: false };
   }
 }
 
-// Public on purpose: it only reports booleans, never error details or secrets.
 app.get('/api/health', async (c) => {
   const [database, storage] = await Promise.all([checkDatabase(c.env.DB), checkStorage(c.env.MEDIA)]);
   const body: HealthResponse = {
@@ -47,14 +46,10 @@ app.get('/api/health', async (c) => {
   return c.json(body);
 });
 
-// Better Auth: sign-in, sign-out, sessions, password reset, two-factor (all under /api/auth/*).
-app.on(['GET', 'POST'], '/api/auth/*', (c) => createAuth(c.env, c.executionCtx).handler(c.req.raw));
-
-// One-time setup (disabled unless SETUP_TOKEN is set).
+app.on(['GET', 'POST'], '/api/auth/*', (c) => createAuth(c.env, c.executionCtx as unknown as Parameters<typeof createAuth>[1]).handler(c.req.raw));
 app.route('/api/setup', setup);
+app.route('/api/vendors', vendorsRoute);
 
-// Who am I? The admin app calls this; it works before 2FA is enrolled so the UI can send the
-// person to the 2FA setup screen.
 app.get('/api/me', requireAdmin({ allowWithoutTwoFactor: true }), (c) => {
   const user = c.get('admin');
   const body: MeResponse = { user, permissions: [...ROLE_PERMISSIONS[user.role]] };

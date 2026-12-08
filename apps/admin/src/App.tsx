@@ -1,38 +1,57 @@
-import { Navigate, Route, Routes } from 'react-router-dom';
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { AuthGate } from './auth/AuthGate';
 import { AppShell } from './layout/AppShell';
-import { Dashboard } from './pages/Dashboard';
+import { DashboardPage } from './pages/Dashboard';
 import { Login } from './pages/Login';
-import { ForgotPassword, ResetPassword } from './pages/PasswordPages';
 import { Placeholder } from './pages/Placeholder';
 import { Settings } from './pages/Settings';
+import { VendorDetailPage } from './pages/VendorDetailPage';
+import { VendorNewPage } from './pages/VendorNewPage';
+import { VendorsPage } from './pages/VendorsPage';
+import { ThemeProvider } from './theme/ThemeProvider';
 
 export function App() {
   return (
-    <Routes>
-      {/* Public pages */}
-      <Route path="login" element={<Login />} />
-      <Route path="forgot-password" element={<ForgotPassword />} />
-      <Route path="reset-password" element={<ResetPassword />} />
-
-      {/* Everything else requires a signed-in administrator */}
-      <Route element={<AuthGate />}>
-        <Route element={<AppShell />}>
-          <Route index element={<Dashboard />} />
-          <Route path="vendors" element={<Placeholder title="Vendors" phase="Phase 3 – Vendor management" />} />
-          <Route path="vendors/new" element={<Placeholder title="Add vendor" phase="Phase 3 – Vendor management" />} />
-          <Route path="products" element={<Placeholder title="Products" phase="Phase 5 – Product and media management" />} />
-          <Route path="storefronts" element={<Placeholder title="Storefronts" phase="Phase 6 – Storefront management" />} />
-          <Route path="orders" element={<Placeholder title="Orders" phase="Later – needs a product decision on order recording" />} />
-          <Route path="activity" element={<Placeholder title="Activity logs" phase="Phase 7 – Monitoring and notifications" />} />
-          <Route path="notifications" element={<Placeholder title="Notifications" phase="Phase 7 – Monitoring and notifications" />} />
-          <Route path="admin-management" element={<Placeholder title="Admin management" phase="Phase 8 – Settings and exports" />} />
-          <Route path="help" element={<Placeholder title="Help and support" phase="Documentation lives in the docs/ folder for now" />} />
-          <Route path="settings" element={<Navigate to="/settings/appearance" replace />} />
-          <Route path="settings/:section" element={<Settings />} />
-          <Route path="*" element={<Placeholder title="Page not found" phase="This address does not exist" />} />
-        </Route>
-      </Route>
-    </Routes>
+    <ThemeProvider>
+      <BrowserRouter>
+        <Routes>
+          <Route path="/login" element={<Login />} />
+          <Route element={<AuthGate />}>
+            <Route path="/" element={<AppShell />}>
+              <Route index element={<DashboardPage />} />
+              <Route path="vendors" element={<VendorsPage />} />
+              <Route path="vendors/new" element={<VendorNewPage />} />
+              <Route path="vendors/:id" element={<VendorDetailPage />} />
+              <Route
+                path="vendors/onboarding"
+                element={<Placeholder title="Vendor Onboarding" phase="Phase 3" />}
+              />
+              <Route
+                path="vendors/approvals"
+                element={<Placeholder title="Vendor Approvals" phase="Phase 3" />}
+              />
+              <Route
+                path="admins"
+                element={<Placeholder title="Admin Management" phase="Phase 4" />}
+              />
+              <Route
+                path="roles"
+                element={<Placeholder title="Roles & Permissions" phase="Phase 4" />}
+              />
+              <Route
+                path="audit"
+                element={<Placeholder title="Audit Logs" phase="Phase 5" />}
+              />
+              <Route
+                path="activity"
+                element={<Placeholder title="Activity Log" phase="Phase 5" />}
+              />
+              <Route path="settings/*" element={<Settings />} />
+            </Route>
+          </Route>
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Routes>
+      </BrowserRouter>
+    </ThemeProvider>
   );
 }

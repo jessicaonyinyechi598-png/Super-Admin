@@ -1,251 +1,238 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
-  Clock,
-  Globe,
-  Hammer,
-  Package,
-  Plus,
-  UserCheck,
-  UserPlus,
-  Users,
-  UserX,
-  type LucideIcon,
-} from 'lucide-react';
-import type { HealthResponse } from '@platform/shared';
-import { fetchHealth } from '../lib/api';
+  ACCOUNT_STATUS_LABELS,
+  VENDOR_STATUSES,
+  can,
+  type VendorStatus,
+} from '@platform/shared';
 import { useAdmin } from '../auth/AuthContext';
+import { listVendors, type VendorListItem } from '../lib/api';
 
-interface StatDef {
-  label: string;
-  description: string;
-  icon: LucideIcon;
-  to: string;
+function statusPillClass(status: VendorStatus): string {
+  if (status === 'active') return 'pill pill-ok';
+  if (status === 'suspended' || status === 'rejected') return 'pill pill-bad';
+  return 'pill';
 }
 
-// Values are intentionally absent: they come from the API once the vendor and
-// product tables exist. Until then every card shows "—", never invented numbers.
-const STATS: StatDef[] = [
-  { label: 'Total vendors', description: 'All registered vendors', icon: Users, to: '/vendors' },
-  { label: 'Active vendors', description: 'Approved and active', icon: UserCheck, to: '/vendors?status=active' },
-  { label: 'Pending approvals', description: 'Applications awaiting review', icon: Clock, to: '/vendors?status=pending' },
-  { label: 'Suspended accounts', description: 'Suspended vendor accounts', icon: UserX, to: '/vendors?status=suspended' },
-  { label: 'Active storefronts', description: 'Published storefronts', icon: Globe, to: '/storefronts?status=published' },
-  { label: 'Storefronts in development', description: 'Being prepared', icon: Hammer, to: '/storefronts?status=in_development' },
-  { label: 'Total products', description: 'Across all vendors', icon: Package, to: '/products' },
-  { label: 'New registrations', description: 'This week', icon: UserPlus, to: '/vendors?registered=this_week' },
-];
-
-const STOREFRONT_OVERVIEW = [
-  { label: 'Published', status: 'published' },
-  { label: 'In development', status: 'in_development' },
-  { label: 'Draft', status: 'draft' },
-  { label: 'Suspended', status: 'suspended' },
-];
-
-function greeting(date: Date): string {
-  const h = date.getHours();
-  if (h < 12) return 'Good morning';
-  if (h < 18) return 'Good afternoon';
-  return 'Good evening';
-}
-
-type HealthState =
-  | { kind: 'loading' }
-  | { kind: 'ok'; data: HealthResponse }
-  | { kind: 'down' };
-
-function useHealth(): HealthState {
-  const [state, setState] = useState<HealthState>({ kind: 'loading' });
-  useEffect(() => {
-    const ctrl = new AbortController();
-    fetchHealth(ctrl.signal)
-      .then((data) => setState({ kind: 'ok', data }))
-      .catch((err) => {
-        if ((err as Error).name !== 'AbortError') setState({ kind: 'down' });
-      });
-    return () => ctrl.abort();
-  }, []);
-  return state;
-}
-
-function HealthPill({ state }: { state: HealthState }) {
-  if (state.kind === 'loading') return <span className="pill">Checking API…</span>;
-  if (state.kind === 'down') return <span className="pill pill-bad">API unreachable</span>;
-  const { database, storage } = state.data.checks;
-  const part = (name: string, c: { configured: boolean; ok: boolean }) =>
-    !c.configured ? `${name}: not configured` : c.ok ? `${name}: ok` : `${name}: error`;
-  return (
-    <span className="pill pill-ok" title={`${part('Database', database)} · ${part('Storage', storage)}`}>
-      API online · {part('DB', database)} · {part('R2', storage)}
-    </span>
-  );
-}
-
-function Panel({
-  title,
-  action,
-  children,
-}: {
-  title: string;
-  action?: ReactNode;
-  children: ReactNode;
-}) {
-  return (
-    <section className="panel">
-      <div className="panel-head">
-        <h2>{title}</h2>
-        {action}
-      </div>
-      {children}
-    </section>
-  );
-}
-
-function EmptyRow({ cols, text }: { cols: number; text: string }) {
-  return (
-    <tr>
-      <td colSpan={cols} className="empty-cell">
-        {text}
-      </td>
-    </tr>
-  );
-}
-
-export function Dashboard() {
-  const now = new Date();
+export function DashboardPage() {
   const { admin } = useAdmin();
-  const health = useHealth();
-  const dateText = now.toLocaleDateString('en-GB', {
-    weekday: 'long',
-    day: 'numeric',
-    month: 'long',
-    year: 'numeric',
-  });
+  const [vendors, setVendors] = useState<VendorListItem[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    setLoading(true);
+    setError(null);
+
+    listVendors({}, controller.signal)
+      .then((rows) => {
+        setVendors(rows);
+      })
+      .catch((err: unknown) => {
+        if (controller.signal.aborted) return;
+        setError(
+          err instanceof Error ? err.message : 'Failed to load vendor metrics.'
+        );
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) {
+          setLoading(false);
+        }
+      });
+
+    return () => controller.abort();
+  }, []);
+
+  const countsByStatus = useMemo(() => {
+    const map: Record<VendorStatus, number> = {
+      pending: 0,
+      awaiting_information: 0,
+      active: 0,
+      suspended: 0,
+      rejected: 0,
+    };
+    for (const v of vendors) {
+      map[v.status] = (map[v.status] ?? 0) + 1;
+    }
+    return map;
+  }, [vendors]);
+
+  const totalVendors = vendors.length;
+  const pendingCount = countsByStatus.pending + countsByStatus.awaiting_information;
+  const activeCount = countsByStatus.active;
+  const suspendedCount = countsByStatus.suspended;
+
+  const pendingVendors = useMemo(
+    () =>
+      vendors.filter(
+        (v) => v.status === 'pending' || v.status === 'awaiting_information'
+      ),
+    [vendors]
+  );
+
+  const canCreate = admin ? can(admin.role, 'vendors.create') : false;
 
   return (
     <div className="dashboard">
-      <section className="welcome">
+      <div className="welcome">
         <div>
-          <h1 className="page-title">{greeting(now)}, {admin.name.split(' ')[0]}</h1>
-          <p className="muted">{dateText}</p>
+          <h2 className="page-title">
+            Welcome back{admin?.name ? `, ${admin.name}` : ''}
+          </h2>
           <p className="muted">
-            Your central overview of vendors, storefronts and platform activity. Figures appear as
-            soon as the vendor data is connected.
+            Monitor vendor onboarding, review pending approvals, and manage platform accounts.
           </p>
-          <HealthPill state={health} />
         </div>
+
         <div className="actions">
-          <Link to="/vendors/new" className="btn btn-primary">
-            <Plus size={16} aria-hidden="true" /> Add vendor
-          </Link>
-          <Link to="/vendors?status=pending" className="btn">
-            View pending approvals
-          </Link>
-        </div>
-      </section>
-
-      <div className="notice" role="note">
-        <strong>No platform data yet.</strong> Vendors, products and storefronts are not stored yet,
-        so every figure below shows “—” rather than a placeholder number.
-      </div>
-
-      <section className="stat-grid" aria-label="Platform statistics">
-        {STATS.map(({ label, description, icon: Icon, to }) => (
-          <Link to={to} className="stat" key={label}>
-            <span className="stat-icon" aria-hidden="true">
-              <Icon size={18} />
-            </span>
-            <span className="stat-label">{label}</span>
-            <span className="stat-value" aria-label={`${label}: no data yet`}>
-              —
-            </span>
-            <span className="stat-desc">{description}</span>
-          </Link>
-        ))}
-      </section>
-
-      <Panel
-        title="Pending approvals"
-        action={
-          <Link to="/vendors?status=pending" className="link">
-            View all
-          </Link>
-        }
-      >
-        <div className="table-wrap">
-          <table className="table">
-            <thead>
-              <tr>
-                <th>Business name</th>
-                <th>Vendor name</th>
-                <th>Registered</th>
-                <th>Verification</th>
-                <th>Action</th>
-              </tr>
-            </thead>
-            <tbody>
-              <EmptyRow cols={5} text="No applications awaiting review." />
-            </tbody>
-          </table>
-        </div>
-      </Panel>
-
-      <div className="two-col">
-        <Panel title="Storefront overview">
-          <ul className="status-list">
-            {STOREFRONT_OVERVIEW.map((s) => (
-              <li key={s.status}>
-                <Link to={`/storefronts?status=${s.status}`} className="status-row">
-                  <span>{s.label}</span>
-                  <span className="muted">—</span>
-                </Link>
-              </li>
-            ))}
-          </ul>
-          <p className="hint">Charts are optional and will be switchable from dashboard settings.</p>
-        </Panel>
-
-        <Panel
-          title="Recent activity"
-          action={
-            <Link to="/activity" className="link">
-              Full activity log
-            </Link>
-          }
-        >
-          <div className="empty">
-            <strong>No activity recorded yet</strong>
-            <span>Registrations, product changes and publishing events will appear here.</span>
-          </div>
-        </Panel>
-      </div>
-
-      <Panel
-        title="Recent registrations"
-        action={
-          <Link to="/vendors" className="link">
+          <Link to="/vendors" className="btn btn-sm">
             All vendors
           </Link>
-        }
-      >
-        <div className="table-wrap">
-          <table className="table">
-            <thead>
-              <tr>
-                <th>Business name</th>
-                <th>Vendor name</th>
-                <th>Registered</th>
-                <th>Verification</th>
-                <th>Account status</th>
-              </tr>
-            </thead>
-            <tbody>
-              <EmptyRow cols={5} text="No vendors registered yet." />
-            </tbody>
-          </table>
+          <Link to="/vendors?status=pending" className="btn btn-sm">
+            Pending queue
+          </Link>
+          {canCreate && (
+            <Link to="/vendors/new" className="btn btn-primary btn-sm">
+              Add vendor
+            </Link>
+          )}
         </div>
-      </Panel>
+      </div>
+
+      {error && (
+        <div className="notice dashboard-notice">
+          Could not load live vendor summary: {error}
+        </div>
+      )}
+
+      <div className="stat-grid">
+        <Link to="/vendors" className="stat" style={{ textDecoration: 'none', color: 'inherit' }}>
+          <span className="stat-label">Total Vendors</span>
+          <span className="stat-icon" aria-hidden="true">V</span>
+          <span className="stat-value">{loading ? '—' : totalVendors}</span>
+          <span className="stat-desc">Active directory records</span>
+        </Link>
+
+        <Link to="/vendors?status=pending" className="stat" style={{ textDecoration: 'none', color: 'inherit' }}>
+          <span className="stat-label">Pending Review</span>
+          <span className="stat-icon" aria-hidden="true">P</span>
+          <span className="stat-value">{loading ? '—' : pendingCount}</span>
+          <span className="stat-desc">Pending + awaiting info</span>
+        </Link>
+
+        <Link to="/vendors?status=active" className="stat" style={{ textDecoration: 'none', color: 'inherit' }}>
+          <span className="stat-label">Active Vendors</span>
+          <span className="stat-icon" aria-hidden="true">A</span>
+          <span className="stat-value">{loading ? '—' : activeCount}</span>
+          <span className="stat-desc">Approved & operational</span>
+        </Link>
+
+        <Link to="/vendors?status=suspended" className="stat" style={{ textDecoration: 'none', color: 'inherit' }}>
+          <span className="stat-label">Suspended</span>
+          <span className="stat-icon" aria-hidden="true">S</span>
+          <span className="stat-value">{loading ? '—' : suspendedCount}</span>
+          <span className="stat-desc">Temporarily paused</span>
+        </Link>
+      </div>
+
+      <div className="two-col">
+        <div className="panel">
+          <div className="panel-head">
+            <h2>Vendor Status Pipeline</h2>
+            <span className="muted">
+              {loading ? 'Syncing...' : `${totalVendors} total`}
+            </span>
+          </div>
+
+          <div className="stack">
+            {VENDOR_STATUSES.map((st) => {
+              const count = countsByStatus[st] ?? 0;
+              const pct = totalVendors > 0 ? Math.round((count / totalVendors) * 100) : 0;
+              return (
+                <div key={st} className="stack" style={{ gap: '6px' }}>
+                  <div
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      fontSize: '13.5px',
+                    }}
+                  >
+                    <Link
+                      to={`/vendors?status=${encodeURIComponent(st)}`}
+                      style={{ fontWeight: 600, color: 'inherit', textDecoration: 'none' }}
+                    >
+                      {ACCOUNT_STATUS_LABELS[st]}
+                    </Link>
+                    <span className="muted">
+                      {count} ({pct}%)
+                    </span>
+                  </div>
+                  <div className="progress">
+                    <span style={{ width: `${pct}%` }} />
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
+        <div className="panel">
+          <div className="panel-head">
+            <h2>Pending Approvals</h2>
+            <Link to="/vendors?status=pending" className="btn btn-sm">
+              View all
+            </Link>
+          </div>
+
+          {loading ? (
+            <p className="muted">Loading pending vendors...</p>
+          ) : pendingVendors.length === 0 ? (
+            <div className="empty">
+              <p className="empty-strong">No vendors waiting for review</p>
+              <p className="muted">All pending and awaiting-information requests are clear.</p>
+            </div>
+          ) : (
+            <div className="table-wrap">
+              <table className="table">
+                <thead>
+                  <tr>
+                    <th>Vendor</th>
+                    <th>Status</th>
+                    <th>Action</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {pendingVendors.slice(0, 6).map((v) => (
+                    <tr key={v.id}>
+                      <td>
+                        <div style={{ fontWeight: 600 }}>
+                          {v.business_name || v.owner_name}
+                        </div>
+                        <div className="muted" style={{ fontSize: '12.5px' }}>
+                          {v.owner_name} · {v.category || 'General'}
+                        </div>
+                      </td>
+                      <td>
+                        <span className={statusPillClass(v.status)}>
+                          {ACCOUNT_STATUS_LABELS[v.status]}
+                        </span>
+                      </td>
+                      <td>
+                        <Link to={`/vendors/${v.id}`} className="btn btn-sm">
+                          Review
+                        </Link>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      </div>
     </div>
   );
 }

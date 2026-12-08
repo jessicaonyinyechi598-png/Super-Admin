@@ -16,7 +16,7 @@
     {
       "binding": "DB",
       "database_name": "vendor-platform-db",
-      "database_id": "00000000-0000-0000-0000-000000000001",
+      "database_id": "5ae58d63-4540-46dc-a963-de77c90ccf3f",
       "migrations_dir": "migrations"
     }
   ]

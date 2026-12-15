@@ -145,7 +145,7 @@ productsRoute.post('/media/upload', requireAdmin(), requirePermission('media.man
   const form = await c.req.raw.formData().catch(() => null);
   if (!form) return c.json({ error: 'invalid_multipart_form' }, 400);
   const vendorId = text(form.get('vendor_id'), 80);
-  const file = form.get('file');
+  const file = form.get('file') as File | string | null;
   const altText = text(form.get('alt_text'), 500);
   if (!vendorId || (!file || typeof file === "string")) return c.json({ error: 'vendor_id_and_file_required' }, 400);
   if (file.size <= 0 || file.size > 50 * 1024 * 1024) return c.json({ error: 'file_size_limit_exceeded' }, 400);

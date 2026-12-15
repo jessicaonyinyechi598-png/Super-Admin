@@ -25,7 +25,7 @@ export function Login() {
 
   const finish = async () => {
     const result = await authClient.getSession();
-    const role = (result.data?.user as (typeof result.data.user & { role?: string }) | undefined)?.role;
+    const role = (result.data?.user as ({ role?: string }) | undefined)?.role;
     window.location.assign(from === '/' && role === 'vendor' ? '/vendor' : from);
   };
 

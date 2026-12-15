@@ -7,6 +7,8 @@ import {
   type VendorStatus,
 } from '@platform/shared';
 import { useAdmin } from '../auth/AuthContext';
+import { VendorOnboardingPanel } from './VendorOnboardingPanel';
+import { VendorFeaturesPanel } from './VendorFeaturesPanel';
 import {
   ApiError,
   archiveVendor,
@@ -14,23 +16,55 @@ import {
   createVendorNote,
   deleteVendorNote,
   getVendor,
+  listVendorActivity,
   listVendorNotes,
   restoreVendor,
   updateVendor,
   updateVendorNote,
+  type VendorActivityItem,
   type VendorDetail,
   type VendorInternalNote,
   type VendorMembershipItem,
   type VendorStatusHistoryItem,
 } from '../lib/api';
 
-type DetailTab = 'overview' | 'business' | 'notes' | 'history';
+type DetailTab = 'onboarding' | 'features' | 'overview' | 'business' | 'notes' | 'history';
 
 function statusPillClass(status: VendorStatus, archived: boolean): string {
   if (archived) return 'pill pill-bad';
   if (status === 'active') return 'pill pill-ok';
   if (status === 'suspended' || status === 'rejected') return 'pill pill-bad';
   return 'pill';
+}
+
+const ACTIVITY_LABELS: Record<string, string> = {
+  'vendor.created': 'Vendor created',
+  'vendor.updated': 'Vendor details updated',
+  'vendor.status_changed': 'Account status changed',
+  'vendor.archived': 'Vendor archived',
+  'vendor.restored': 'Vendor restored',
+  'vendor_note.created': 'Internal note added',
+  'vendor_note.updated': 'Internal note edited',
+  'vendor_note.deleted': 'Internal note deleted',
+};
+
+function activityLabel(action: string): string {
+  return ACTIVITY_LABELS[action] ?? action;
+}
+
+function activityDetail(item: VendorActivityItem): string | null {
+  try {
+    const meta = JSON.parse(item.metadata_json || '{}') as Record<string, unknown>;
+    if (item.action === 'vendor.status_changed') {
+      const from = ACCOUNT_STATUS_LABELS[meta.from_status as VendorStatus] ?? String(meta.from_status ?? '');
+      const to = ACCOUNT_STATUS_LABELS[meta.to_status as VendorStatus] ?? String(meta.to_status ?? '');
+      return `${from} → ${to}${meta.reason ? ` · ${String(meta.reason)}` : ''}`;
+    }
+    if (item.action === 'vendor.archived' && meta.reason) return `Reason: ${String(meta.reason)}`;
+    return null;
+  } catch {
+    return null;
+  }
 }
 
 function formatDateTime(value: string | null | undefined): string {
@@ -44,11 +78,12 @@ export function VendorDetailPage() {
   const { id } = useParams<{ id: string }>();
   const { admin } = useAdmin();
 
-  const [activeTab, setActiveTab] = useState<DetailTab>('overview');
+  const [activeTab, setActiveTab] = useState<DetailTab>('onboarding');
   const [vendor, setVendor] = useState<VendorDetail | null>(null);
   const [memberships, setMemberships] = useState<VendorMembershipItem[]>([]);
   const [statusHistory, setStatusHistory] = useState<VendorStatusHistoryItem[]>([]);
   const [notes, setNotes] = useState<VendorInternalNote[]>([]);
+  const [activity, setActivity] = useState<VendorActivityItem[]>([]);
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -80,6 +115,7 @@ export function VendorDetailPage() {
   const canArchive = admin ? can(admin.role, 'vendors.archive') : false;
   const canRestore = admin ? can(admin.role, 'vendors.restore') : false;
   const canViewNotes = admin ? can(admin.role, 'vendor_notes.view') : false;
+  const canViewActivity = admin ? can(admin.role, 'activity.view') : false;
   const canCreateNote = admin ? can(admin.role, 'vendor_notes.create') : false;
   const canEditNote = admin ? can(admin.role, 'vendor_notes.edit') : false;
   const canDeleteNote = admin ? can(admin.role, 'vendor_notes.delete') : false;
@@ -117,6 +153,18 @@ export function VendorDetailPage() {
         } else {
           setNotes([]);
         }
+
+        // The activity feed is secondary: if it fails, the rest of the page still works.
+        if (canViewActivity) {
+          try {
+            const feed = await listVendorActivity(id, signal);
+            if (!signal?.aborted) setActivity(feed);
+          } catch {
+            if (!signal?.aborted) setActivity([]);
+          }
+        } else {
+          setActivity([]);
+        }
       } catch (err: unknown) {
         if (signal?.aborted) return;
         if (err instanceof ApiError && err.code === 'vendor_not_found') {
@@ -132,7 +180,7 @@ export function VendorDetailPage() {
         }
       }
     },
-    [id, canViewNotes, hydrateFromVendor]
+    [id, canViewNotes, canViewActivity, hydrateFromVendor]
   );
 
   useEffect(() => {
@@ -333,6 +381,24 @@ export function VendorDetailPage() {
           <button
             type="button"
             role="tab"
+            aria-selected={activeTab === 'onboarding'}
+            className={`tab ${activeTab === 'onboarding' ? 'on' : ''}`}
+            onClick={() => setActiveTab('onboarding')}
+          >
+            Onboarding
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'features'}
+            className={`tab ${activeTab === 'features' ? 'on' : ''}`}
+            onClick={() => setActiveTab('features')}
+          >
+            Features
+          </button>
+          <button
+            type="button"
+            role="tab"
             aria-selected={activeTab === 'overview'}
             className={`tab ${activeTab === 'overview' ? 'on' : ''}`}
             onClick={() => setActiveTab('overview')}
@@ -374,6 +440,18 @@ export function VendorDetailPage() {
 
       <div className="two-col">
         <div className="stack">
+          {activeTab === 'onboarding' && (
+            <VendorOnboardingPanel
+              vendorId={vendor.id}
+              vendorEmail={vendor.email}
+              whatsapp={vendor.whatsapp}
+              businessName={vendor.business_name ?? null}
+              archived={isArchived}
+              canInvite={admin ? can(admin.role, 'vendors.create') : false}
+              canGoLive={canChangeStatus}
+            />
+          )}
+          {activeTab === 'features' && <VendorFeaturesPanel vendorId={vendor.id} canEdit={canEdit} />}
           {activeTab === 'overview' && (
             <>
               <div className="panel">
@@ -724,6 +802,43 @@ export function VendorDetailPage() {
                       )}
                     </li>
                   ))}
+                </ul>
+              )}
+            </div>
+          )}
+
+          {activeTab === 'history' && canViewActivity && (
+            <div className="panel">
+              <div className="panel-head">
+                <h2>Recent Activity</h2>
+                <span className="muted">{activity.length} events</span>
+              </div>
+              {activity.length === 0 ? (
+                <p className="muted">No activity recorded yet.</p>
+              ) : (
+                <ul className="status-list">
+                  {activity.map((item) => {
+                    const detail = activityDetail(item);
+                    return (
+                      <li
+                        key={item.id}
+                        className="status-row"
+                        style={{ flexDirection: 'column', alignItems: 'stretch', gap: '4px' }}
+                      >
+                        <div style={{ display: 'flex', justifyContent: 'space-between', gap: '8px', flexWrap: 'wrap' }}>
+                          <strong>{activityLabel(item.action)}</strong>
+                          <span className="muted" style={{ fontSize: '12.5px' }}>
+                            {formatDateTime(item.created_at)}
+                          </span>
+                        </div>
+                        <div className="muted" style={{ fontSize: '12.5px' }}>
+                          By {item.actor_role ?? 'system'}
+                          {item.actor_id ? ` · ${item.actor_id.slice(0, 8)}` : ''}
+                          {detail ? ` · ${detail}` : ''}
+                        </div>
+                      </li>
+                    );
+                  })}
                 </ul>
               )}
             </div>

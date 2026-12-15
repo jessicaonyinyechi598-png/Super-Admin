@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
 import { Bell, ChevronsLeft, ChevronsRight, HelpCircle, Menu, Search, UserRound, X } from 'lucide-react';
-import { ADMIN_ROLE_LABELS } from '@platform/shared';
+import { ADMIN_ROLE_LABELS, can } from '@platform/shared';
 import { useAdmin } from '../auth/AuthContext';
 import { NAV_GROUPS, crumbsFor } from './nav';
 
@@ -26,6 +26,14 @@ export function AppShell() {
   const menuRef = useRef<HTMLDivElement>(null);
   const { pathname } = useLocation();
   const crumbs = crumbsFor(pathname);
+  const visibleNavGroups = NAV_GROUPS.map((group) => ({
+    ...group,
+    items: group.items.filter((item) => {
+      if (item.to === '/admins') return can(admin.role, 'admins.view');
+      if (item.to === '/roles') return can(admin.role, 'roles.view');
+      return true;
+    }),
+  })).filter((group) => group.items.length > 0);
 
   useEffect(() => {
     setDrawerOpen(false);
@@ -83,7 +91,7 @@ export function AppShell() {
         </div>
 
         <nav className="sidebar-nav">
-          {NAV_GROUPS.map((group) => (
+          {visibleNavGroups.map((group) => (
             <div className="nav-group" key={group.title}>
               <div className="group-title">{group.title}</div>
               {group.items.map(({ label, to, icon: Icon, end }) => (

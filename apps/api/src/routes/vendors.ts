@@ -2,8 +2,15 @@ import { Hono } from 'hono';
 import { VENDOR_STATUSES, type VendorStatus } from '@platform/shared';
 import type { HonoEnv } from '../env';
 import { requireAdmin, requirePermission } from '../middleware';
+import { CloudflareSaasError, createCustomHostname, getCustomHostname, mapCloudflareSslStatus } from '../cloudflare-saas';
 
 export const vendorsRoute = new Hono<HonoEnv>();
+
+function storefrontSlug(name: string, id: string): string {
+  const base = name.toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 48) || 'store';
+  return `${base}-${id.replace(/-/g, '').slice(0, 6)}`;
+}
 
 const VALID_STATUS_SET = new Set<string>(VENDOR_STATUSES);
 
@@ -175,6 +182,9 @@ vendorsRoute.post('/', requireAdmin(), requirePermission('vendors.create'), asyn
          VALUES (?1, ?2, NULL, ?3, 'Initial vendor creation', ?4, ?5)`,
       )
       .bind(historyId, vendorId, requestedStatus, admin.id, ts),
+    db.prepare(`INSERT INTO storefronts (id, vendor_id, slug, status, template_key, theme_json, created_at, updated_at)
+      VALUES (?1, ?2, ?3, 'draft', 'standard', '{}', ?4, ?4)`)
+      .bind(crypto.randomUUID(), vendorId, storefrontSlug(businessName, vendorId), ts),
   ]);
 
   await logVendorActivity(db, {
@@ -210,11 +220,12 @@ vendorsRoute.get('/:id', requireAdmin(), requirePermission('vendors.view'), asyn
       `SELECT v.*, p.business_name, p.category, p.instagram, p.location, p.extra_fields_json
        FROM vendors v
        LEFT JOIN vendor_profiles p ON p.vendor_id = v.id
-       WHERE v.id = ?1 AND v.archived_at IS NULL`,
+       WHERE v.id = ?1`,
     )
     .bind(vendorId)
     .first();
 
+  // Archived vendors are returned too (archived_at is set) so an admin can open and restore them.
   if (!vendor) return c.json({ error: 'vendor_not_found' }, 404);
 
   const [memberships, statusHistory] = await Promise.all([
@@ -619,4 +630,99 @@ vendorsRoute.get('/:id/activity', requireAdmin(), requirePermission('activity.vi
     .all();
 
   return c.json({ activity: logs.results ?? [] });
+});
+
+
+// Provision a verified vendor hostname in Cloudflare for SaaS. This does not
+// activate the storefront until Cloudflare hostname + certificate + DNS are ready.
+vendorsRoute.post('/domains/:id/provision', requireAdmin(), requirePermission('vendors.edit'), async (c) => {
+  const db = c.env.DB;
+  if (!db) return c.json({ error: 'database_unavailable' }, 500);
+  const domainId = c.req.param('id');
+  const domain = await db.prepare(`SELECT id, vendor_id, hostname, verification_status, cloudflare_custom_hostname_id
+    FROM storefront_domains WHERE id=?1 AND status='pending'`)
+    .bind(domainId).first<{ id: string; vendor_id: string; hostname: string; verification_status: string; cloudflare_custom_hostname_id: string | null }>();
+  if (!domain) return c.json({ error: 'domain_not_found' }, 404);
+  if (domain.verification_status !== 'verified') return c.json({ error: 'domain_not_verified' }, 409);
+  if (domain.cloudflare_custom_hostname_id) return c.json({ error: 'domain_already_provisioned', cloudflare_custom_hostname_id: domain.cloudflare_custom_hostname_id }, 409);
+  try {
+    const created = await createCustomHostname(c.env, { hostname: domain.hostname, domainId: domain.id, vendorId: domain.vendor_id });
+    await db.prepare(`UPDATE storefront_domains SET cloudflare_custom_hostname_id=?1, cloudflare_hostname_status=?2,
+      ssl_status=?3, cloudflare_validation_json=?4, updated_at=?5 WHERE id=?6 AND status='pending'`)
+      .bind(created.id, created.status === 'active' ? 'active' : 'pending', mapCloudflareSslStatus(created.ssl?.status), JSON.stringify({ ownership_verification: created.ownership_verification ?? null, certificate_validation_records: created.ssl?.validation_records ?? [] }), nowIso(), domain.id).run();
+    return c.json({ provisioned: true, hostname: created.hostname, cloudflare_status: created.status,
+      ssl_status: mapCloudflareSslStatus(created.ssl?.status), dns: {
+        record_type: 'CNAME', name: domain.hostname, target: created.cnameTarget,
+      }, ownership_verification: created.ownership_verification ?? null,
+      certificate_validation_records: created.ssl?.validation_records ?? [],
+      message: 'Add the CNAME and Cloudflare validation records. Then synchronize the hostname status.' }, 201);
+  } catch (error) {
+    if (error instanceof CloudflareSaasError) return c.json({ error: 'cloudflare_provisioning_failed', detail: error.message }, error.status as 409);
+    return c.json({ error: 'cloudflare_provisioning_failed' }, 502);
+  }
+});
+
+// Refresh Cloudflare's authoritative hostname and certificate lifecycle state.
+vendorsRoute.post('/domains/:id/sync', requireAdmin(), requirePermission('vendors.edit'), async (c) => {
+  const db = c.env.DB;
+  if (!db) return c.json({ error: 'database_unavailable' }, 500);
+  const domain = await db.prepare(`SELECT id, hostname, cloudflare_custom_hostname_id FROM storefront_domains WHERE id=?1 AND status IN ('pending','active')`)
+    .bind(c.req.param('id')).first<{ id: string; hostname: string; cloudflare_custom_hostname_id: string | null }>();
+  if (!domain) return c.json({ error: 'domain_not_found' }, 404);
+  if (!domain.cloudflare_custom_hostname_id) return c.json({ error: 'domain_not_provisioned' }, 409);
+  try {
+    const remote = await getCustomHostname(c.env, domain.cloudflare_custom_hostname_id);
+    const sslStatus = mapCloudflareSslStatus(remote.ssl?.status);
+    const hostnameStatus = remote.status === 'active' ? 'active' : ['blocked', 'deleted', 'pending_deletion'].includes(remote.status) ? 'failed' : 'pending';
+    const now = nowIso();
+    await db.prepare(`UPDATE storefront_domains SET cloudflare_hostname_status=?1, ssl_status=?2,
+      cloudflare_validation_json=?3, cloudflare_last_checked_at=?4, updated_at=?4 WHERE id=?5`)
+      .bind(hostnameStatus, sslStatus, JSON.stringify({ ownership_verification: remote.ownership_verification ?? null, certificate_validation_records: remote.ssl?.validation_records ?? [] }), now, domain.id).run();
+    return c.json({ hostname: domain.hostname, cloudflare_status: remote.status, cloudflare_hostname_status: hostnameStatus,
+      ssl_status: sslStatus, ownership_verification: remote.ownership_verification ?? null,
+      certificate_validation_records: remote.ssl?.validation_records ?? [], verification_errors: remote.verification_errors ?? [],
+      ready_for_activation: hostnameStatus === 'active' && sslStatus === 'active',
+      message: 'DNS must also point to the configured Cloudflare for SaaS CNAME target before activation.' });
+  } catch (error) {
+    if (error instanceof CloudflareSaasError) return c.json({ error: 'cloudflare_status_sync_failed', detail: error.message }, error.status as 409);
+    return c.json({ error: 'cloudflare_status_sync_failed' }, 502);
+  }
+});
+
+// Activation is a separate operator action after Cloudflare reports both hostname
+// and certificate active and DNS has been checked against the configured CNAME target.
+vendorsRoute.post('/domains/:id/activate', requireAdmin(), requirePermission('vendors.edit'), async (c) => {
+  const db = c.env.DB;
+  if (!db) return c.json({ error: 'database_unavailable' }, 500);
+  const domainId = c.req.param('id');
+  const domain = await db.prepare(`SELECT id, vendor_id, hostname, verification_status, ssl_status,
+      cloudflare_hostname_status, cloudflare_custom_hostname_id FROM storefront_domains WHERE id=?1 AND status='pending'`)
+    .bind(domainId).first<{ id: string; vendor_id: string; hostname: string; verification_status: string; ssl_status: string; cloudflare_hostname_status: string; cloudflare_custom_hostname_id: string | null }>();
+  if (!domain) return c.json({ error: 'domain_not_found' }, 404);
+  if (domain.verification_status !== 'verified') return c.json({ error: 'domain_not_verified' }, 409);
+  if (!domain.cloudflare_custom_hostname_id || domain.cloudflare_hostname_status !== 'active' || domain.ssl_status !== 'active') {
+    return c.json({ error: 'cloudflare_hostname_and_ssl_must_be_active', cloudflare_hostname_status: domain.cloudflare_hostname_status, ssl_status: domain.ssl_status }, 409);
+  }
+  const cfgTarget = c.env.CLOUDFLARE_CNAME_TARGET?.trim().toLowerCase().replace(/\.$/, '');
+  if (!cfgTarget) return c.json({ error: 'cloudflare_saas_not_configured' }, 503);
+  try {
+    const dnsResponse = await fetch(`https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(domain.hostname)}&type=CNAME`, { headers: { accept: 'application/dns-json' } });
+    if (!dnsResponse.ok) return c.json({ error: 'dns_lookup_unavailable' }, 502);
+    const dns = await dnsResponse.json() as { Answer?: Array<{ type?: number; data?: string }> };
+    const cnameReady = (dns.Answer ?? []).some((a) => a.type === 5 && String(a.data ?? '').toLowerCase().replace(/\.$/, '') === cfgTarget);
+    if (!cnameReady) return c.json({ error: 'cname_not_pointing_to_saas_target', expected_record: { type: 'CNAME', name: domain.hostname, target: cfgTarget } }, 409);
+  } catch {
+    return c.json({ error: 'dns_lookup_unavailable' }, 502);
+  }
+  const now = nowIso();
+  try {
+    await db.batch([
+      db.prepare(`UPDATE storefront_domains SET is_primary=0, updated_at=?1 WHERE vendor_id=?2 AND is_primary=1`).bind(now, domain.vendor_id),
+      db.prepare(`UPDATE storefront_domains SET status='active', is_primary=1, activated_at=?1, updated_at=?1 WHERE id=?2`).bind(now, domainId),
+    ]);
+  } catch { return c.json({ error: 'domain_activation_failed' }, 409); }
+  await logVendorActivity(db, { actorId: c.get('admin').id, actorRole: c.get('admin').role,
+    action: 'storefront_domain_activated', vendorId: domain.vendor_id, targetType: 'storefront_domain', targetId: domainId,
+    metadata: { hostname: domain.hostname } });
+  return c.json({ activated: true, hostname: domain.hostname, ssl_status: 'active', is_primary: true });
 });

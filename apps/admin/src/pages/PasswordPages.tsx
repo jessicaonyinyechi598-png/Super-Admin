@@ -24,7 +24,7 @@ export function ForgotPassword() {
   return (
     <AuthLayout title="Reset password" subtitle="We will email you a link to choose a new one.">
       {sent ? (
-        <p className="alert">If that email belongs to an administrator, a reset link has been sent. It can take a few minutes.</p>
+        <p className="alert">If that email belongs to an account, a reset link has been sent. It can take a few minutes.</p>
       ) : (
         <form className="form" onSubmit={onSubmit}>
           <label className="field">

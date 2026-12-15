@@ -55,7 +55,7 @@ export function createAuth(env: Bindings, ctx?: ExecutionContext) {
         defer(
           sendEmail(env, {
             to: user.email,
-            subject: 'Reset your admin password',
+            subject: 'Reset your password',
             text: `Use this link to choose a new password. It expires soon and can be used once.\n\n${url}\n\nIf you did not ask for this, you can ignore this email.`,
           }),
         );
@@ -67,7 +67,7 @@ export function createAuth(env: Bindings, ctx?: ExecutionContext) {
         defer(
           sendEmail(env, {
             to: user.email,
-            subject: 'Verify your admin email address',
+            subject: 'Verify your email address',
             text: `Open this link to verify your email address:\n\n${url}`,
           }),
         );

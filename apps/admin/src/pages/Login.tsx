@@ -18,9 +18,16 @@ export function Login() {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
-  if (!isPending && session && stage === 'password') return <Navigate to={from} replace />;
+  if (!isPending && session && stage === 'password') {
+    const role = (session.user as typeof session.user & { role?: string }).role;
+    return <Navigate to={from === '/' && role === 'vendor' ? '/vendor' : from} replace />;
+  }
 
-  const finish = () => window.location.assign(from);
+  const finish = async () => {
+    const result = await authClient.getSession();
+    const role = (result.data?.user as (typeof result.data.user & { role?: string }) | undefined)?.role;
+    window.location.assign(from === '/' && role === 'vendor' ? '/vendor' : from);
+  };
 
   async function onPassword(e: FormEvent) {
     e.preventDefault();
@@ -30,7 +37,7 @@ export function Login() {
       const res = (await authClient.signIn.email({ email: email.trim(), password })) as AuthResult;
       if (res.error) setError(res.error.message || 'Sign-in failed. Check your email and password.');
       else if (res.data?.twoFactorRedirect) setStage('totp');
-      else finish();
+      else await finish();
     } catch {
       setError('Could not reach the server. Try again.');
     } finally {
@@ -47,7 +54,7 @@ export function Login() {
         ? await authClient.twoFactor.verifyTotp({ code: code.replace(/\s/g, '') })
         : await authClient.twoFactor.verifyBackupCode({ code: code.trim() })) as AuthResult;
       if (res.error) setError(res.error.message || 'That code was not accepted.');
-      else finish();
+      else await finish();
     } catch {
       setError('Could not reach the server. Try again.');
     } finally {
@@ -57,7 +64,7 @@ export function Login() {
 
   if (stage === 'password') {
     return (
-      <AuthLayout title="Sign in" subtitle="Super Admin portal">
+      <AuthLayout title="Sign in" subtitle="Sign in to your account">
         <form className="form" onSubmit={onPassword}>
           <label className="field">
             <span>Email</span>

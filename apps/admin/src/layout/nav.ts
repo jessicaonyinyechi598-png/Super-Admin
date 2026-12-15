@@ -2,13 +2,17 @@ import type { LucideIcon } from 'lucide-react';
 import {
   Activity,
   Bell,
+  ClipboardCheck,
   Globe,
   LayoutDashboard,
+  Users,
+  KeyRound,
   Package,
   Settings,
   ShieldCheck,
   ShoppingCart,
   Store,
+  CreditCard,
 } from 'lucide-react';
 
 export interface NavItem {
@@ -23,10 +27,12 @@ export const NAV_GROUPS: { title: string; items: NavItem[] }[] = [
   {
     title: 'Business management',
     items: [
-      { label: 'Vendors', to: '/vendors', icon: Store },
+      { label: 'Vendors', to: '/vendors', icon: Store, end: true },
+      { label: 'Vendor onboarding', to: '/vendors/onboarding', icon: ClipboardCheck },
       { label: 'Products', to: '/products', icon: Package },
       { label: 'Storefronts', to: '/storefronts', icon: Globe },
       { label: 'Orders', to: '/orders', icon: ShoppingCart },
+      { label: 'Plans & subscriptions', to: '/plans', icon: CreditCard },
     ],
   },
   {
@@ -39,6 +45,8 @@ export const NAV_GROUPS: { title: string; items: NavItem[] }[] = [
   {
     title: 'Administration',
     items: [
+      { label: 'Admins', to: '/admins', icon: Users },
+      { label: 'Roles & permissions', to: '/roles', icon: KeyRound },
       { label: 'Admin management', to: '/admin-management', icon: ShieldCheck },
       { label: 'Settings', to: '/settings', icon: Settings },
     ],

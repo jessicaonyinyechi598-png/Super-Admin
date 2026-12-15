@@ -7,6 +7,10 @@ export default defineConfig({
   plugins: [react()],
   server: {
     port: 5173,
+    // Codespaces serves the app on https://<name>-5173.app.github.dev. Recent Vite 5.4.x
+    // releases reject unknown Host headers, so allow the forwarded-port domains.
+    host: true,
+    allowedHosts: ['.app.github.dev', '.github.dev'],
     proxy: {
       '/api': 'http://localhost:8787',
     },

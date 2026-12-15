@@ -6,3 +6,5 @@ SETUP_TOKEN=replace-with-another-long-random-string
 # BREVO_API_KEY=
 # EMAIL_FROM=you@example.com
 # EMAIL_FROM_NAME=Vendor Platform
+# Generate with: openssl rand -base64 32. Keep this stable; rotating it requires re-encrypting stored vendor credentials.
+PAYMENT_ENCRYPTION_KEY=replace-with-base64-encoded-32-byte-key

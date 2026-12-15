@@ -65,6 +65,7 @@ None required yet. Planned (set with `npx wrangler secret put NAME`, never commi
 | `BETTER_AUTH_SECRET` | Signs sessions (required) |
 | `SETUP_TOKEN` | Only while creating the first Super Admin; delete afterwards |
 | `BREVO_API_KEY` | Verification and reset emails |
+| `APP_URL` | Optional. Public https origin used in vendor invitation links (falls back to `BETTER_AUTH_URL`, then the request origin) |
 | `EMAIL_FROM` | Verified sender address |
 
 For local development put values in `apps/api/.dev.vars` (git-ignored).
@@ -75,5 +76,10 @@ For local development put values in `apps/api/.dev.vars` (git-ignored).
 |---|---|---|
 | ALL | `/api/auth/*` | Better Auth (sign-in, sign-out, sessions, 2FA, password reset) |
 | GET | `/api/me` | Signed-in admin and permissions |
+| GET | `/api/admins` | Platform administrator directory (permission-gated) |
+| GET | `/api/admins/roles` | Fixed role/permission matrix |
+| PATCH | `/api/admins/:id/role` | Change an administrator role; records history |
+| GET | `/api/admins/:id/role-history` | Audited role changes for an administrator |
+| GET/POST/PATCH | `/api/vendors/*` | Vendor management and internal notes; see route implementation |
 | POST | `/api/setup/*` | One-time setup; only exists while `SETUP_TOKEN` is set |
 | GET | `/api/health` | `{ status, service, time, checks: { database, storage } }`, no secrets or error details |

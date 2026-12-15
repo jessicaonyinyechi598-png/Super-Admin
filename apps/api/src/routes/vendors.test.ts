@@ -158,7 +158,16 @@ describe('Vendor Management API', () => {
     expect(listJson.vendors.length).toBe(0);
 
     const detailArchived = await req(`/api/vendors/${vendorId}`, { headers: { cookie } });
-    expect(detailArchived.status).toBe(404);
+    expect(detailArchived.status).toBe(200);
+    const archivedJson = (await detailArchived.json()) as { vendor: { archived_at: string | null } };
+    expect(archivedJson.vendor.archived_at).toBeTruthy();
+
+    const archivedList = await req('/api/vendors?includeArchived=true', { headers: { cookie } });
+    const archivedListJson = (await archivedList.json()) as { vendors: unknown[] };
+    expect(archivedListJson.vendors.length).toBe(1);
+
+    const missing = await req('/api/vendors/does-not-exist', { headers: { cookie } });
+    expect(missing.status).toBe(404);
 
     const restoreRes = await req(`/api/vendors/${vendorId}/restore`, { method: 'POST', headers });
     expect(restoreRes.status).toBe(200);

@@ -47,6 +47,6 @@ reset) are printed in the `dev:api` terminal instead of being sent.
 - Better Auth's own tables are created by the setup endpoint, not by files in `apps/api/migrations/`.
   Revisit when the full schema is approved.
 - No per-IP rate limiting beyond the email lockout.
-- Admin management (inviting Admin/Support users) is Phase 8.
+- Admin directory, fixed role visibility, and audited role changes are implemented in Phase 4. Inviting or creating additional administrator accounts remains deferred to the later account-provisioning phase.
 - Activity feed UI for `login_events` is Phase 7.
 - Free Workers plan: password hashing may exceed the CPU limit; if sign-in fails there, use the paid plan.

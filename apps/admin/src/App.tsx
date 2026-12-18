@@ -85,7 +85,8 @@ export function App() {
             element={<Placeholder title="Activity Log" phase="Phase 7 – Monitoring and notifications" />}
           />
           <Route path="help" element={<Placeholder title="Help and support" phase="A later phase" />} />
-          <Route path="settings/*" element={<Settings />} />
+          <Route path="settings" element={<Settings />} />
+          <Route path="settings/:section" element={<Settings />} />
         </Route>
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />

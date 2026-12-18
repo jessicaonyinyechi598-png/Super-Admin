@@ -13,7 +13,6 @@ export function errText(e: unknown): string {
   return e instanceof Error ? `${e.name}: ${e.message}` : String(e);
 }
 
-// Same DDL as migrations/0001_login_events.sql (all IF NOT EXISTS, so it is safe next to the migration).
 const LOGIN_EVENTS_DDL = [
   `CREATE TABLE IF NOT EXISTS login_events (
     id         TEXT PRIMARY KEY,

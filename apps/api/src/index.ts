@@ -1,7 +1,7 @@
 import { Hono } from 'hono';
 import { secureHeaders } from 'hono/secure-headers';
 import { ROLE_PERMISSIONS, type HealthResponse, type MeResponse, type ServiceCheck } from '@platform/shared';
-import { createAuth } from './auth';
+import { AuthConfigError, authConfigProblems, createAuth } from './auth';
 import type { HonoEnv } from './env';
 import { requireAdmin } from './middleware';
 import { featureEnabledForVendor } from './feature-gate';
@@ -20,6 +20,7 @@ import { plansRoute, vendorSubscriptionRoute } from './routes/plans';
 import { vendorAnalyticsRoute } from './routes/analytics';
 import { vendorLibraryRoute } from './routes/vendor-library';
 import { setup } from './setup';
+import { errText } from './security';
 
 const app = new Hono<HonoEnv>();
 
@@ -31,7 +32,6 @@ app.use('/api/storefront/*', async (c, next) => {
   const slug = segments[2];
   let allowedOrigin: string | null = null;
   if (c.env.DB && slug === 'payment' && segments[3] === 'verify' && segments[4]) {
-    // Payment return verification is scoped through the transaction's vendor.
     const row = await c.env.DB.prepare(`SELECT i.external_origin FROM payment_transactions pt
       INNER JOIN storefront_integrations i ON i.vendor_id=pt.vendor_id
       WHERE pt.reference=?1 AND i.mode='bespoke' AND i.status='configured'`)
@@ -92,20 +92,42 @@ async function checkStorage(bucket?: R2Bucket): Promise<ServiceCheck> {
   }
 }
 
+const REQUIRED_TABLES = ['user', 'session', 'account', 'verification', 'twoFactor', 'login_events'];
+
+async function checkSchema(db?: D1Database): Promise<{ ok: boolean; missing: string[] }> {
+  if (!db) return { ok: false, missing: ['(no DB binding)'] };
+  try {
+    const list = REQUIRED_TABLES.map((t) => `'${t}'`).join(',');
+    const { results } = await db
+      .prepare(`SELECT name FROM sqlite_master WHERE type='table' AND name IN (${list})`)
+      .all<{ name: string }>();
+    const have = new Set((results ?? []).map((r) => r.name));
+    const missing = REQUIRED_TABLES.filter((t) => !have.has(t));
+    return { ok: missing.length === 0, missing };
+  } catch {
+    return { ok: false, missing: ['(schema query failed)'] };
+  }
+}
+
 app.get('/api/health', async (c) => {
-  const [database, storage] = await Promise.all([checkDatabase(c.env.DB), checkStorage(c.env.MEDIA)]);
+  const [database, storage, schema] = await Promise.all([
+    checkDatabase(c.env.DB),
+    checkStorage(c.env.MEDIA),
+    checkSchema(c.env.DB),
+  ]);
   const body: HealthResponse = {
     status: 'ok',
     service: 'vendor-platform-api',
     time: new Date().toISOString(),
     checks: { database, storage },
   };
-  return c.json(body);
+  const problems = authConfigProblems(c.env);
+  const auth = { ok: !problems.some((p) => p !== 'BASE_URL_INVALID'), problems };
+  return c.json({ ...body, auth, schema });
 });
 
 app.on(['GET', 'POST'], '/api/auth/*', (c) => createAuth(c.env, c.executionCtx as unknown as Parameters<typeof createAuth>[1]).handler(c.req.raw));
 app.route('/api/setup', setup);
-// Must be mounted before vendorsRoute so '/api/vendors/onboarding' is not captured by '/:id'.
 app.route('/api/vendors', vendorReadinessRoute);
 app.route('/api/vendors', vendorsRoute);
 app.route('/api/admins', adminsRoute);
@@ -134,7 +156,11 @@ app.get('/api/me', requireAdmin({ allowWithoutTwoFactor: true }), (c) => {
 app.all('/api/*', (c) => c.json({ error: 'not_found' }, 404));
 
 app.onError((err, c) => {
-  console.error(err);
+  const e = err instanceof Error ? err : new Error(String(err));
+  console.error(`[api-error] ${c.req.method} ${new URL(c.req.url).pathname} -> ${errText(e)}`);
+  if (e.cause) console.error(`[api-error] cause -> ${errText(e.cause)}`);
+  if (e.stack) console.error(e.stack);
+  if (e instanceof AuthConfigError) return c.json({ error: 'auth_unavailable', code: e.code }, 503);
   return c.json({ error: 'internal_error' }, 500);
 });
 

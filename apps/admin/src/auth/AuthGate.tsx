@@ -51,11 +51,10 @@ export function AuthGate() {
     );
   }
 
-// Temporarily bypassed while setting up the dashboard:
-// if (!admin.twoFactorEnabled && location.pathname !== '/settings/security') {
-//   return <Navigate to="/settings/security" replace />;
-// }
-
+  // The API refuses data until 2FA is on, so send the admin to enrol. The Security page stays reachable.
+  if (!admin.twoFactorEnabled && !location.pathname.startsWith('/settings/security')) {
+    return <Navigate to="/settings/security" replace />;
+  }
 
   return (
     <AdminContext.Provider value={{ admin, signOut }}>
